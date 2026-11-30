@@ -13,24 +13,18 @@ kotlin-fontmake
 
 [fontmake](https://github.com/googlefonts/fontmake) compiles fonts from various sources (`.glyphs`, `.ufo`, `.designspace`) into binaries (`.otf`, `.ttf`). It supports static instances and variable fonts with both TrueType and CFF/CFF2 outlines.
 
-This library provides a Kotlin wrapper for fontmake using standalone binaries built with the [Nuitka] Python-to-native compiler. No Python installation is required.
+It bundles fontmake as a native binary for macOS (ARM64/x64), Linux (ARM64/x64) and Windows (x64), so no Python installation is required.
 
-## Features
+## Installation
 
-- **Full fontmake capabilities**: OTF, TTF, variable fonts, CFF2
-- **Web font compression**: WOFF and WOFF2 output (Brotli)
-- **Self-contained**: No Python runtime needed
-- **Cross-platform**: macOS (ARM64/x64), Linux (ARM64/x64), Windows (x64)
-- **Simple API**: Kotlin-idiomatic interface
-
-## Maven Library
+Requires Java 21 or later.
 
 ```kotlin
 repositories {
     mavenCentral()
 }
 
-val fontmakeVersion = "1.0.0"
+val fontmakeVersion = "1.1.0"
 val fontmakeTarget = run {
     val os = System.getProperty("os.name").lowercase()
     val arch = System.getProperty("os.arch").lowercase()
@@ -60,7 +54,7 @@ dependencies {
 ```kotlin
 import io.github.adrientetar.fontmake.*
 
-// Compile a .glyphs file to OTF and TTF
+// Compile a .glyphs file to OTF and TTF (the default formats)
 val result = FontMake.compile("/path/to/MyFont.glyphs")
 
 when (result) {
@@ -76,48 +70,66 @@ when (result) {
 }
 ```
 
+Each `CompiledFont` has the output file's `path` and `name`.
+
 ### With Options
 
 ```kotlin
-// Compile to variable font with CFF2 outlines
-val result = FontMake.compile(
-    sourcePath = "/path/to/MyFont.glyphs",
-    options = CompileOptions(
-        formats = listOf(OutputFormat.VARIABLE_CFF2),
-        outputDir = "/path/to/output",
-    )
-)
+import kotlin.time.Duration.Companion.minutes
 
-// Compile OTF for desktop + WOFF2 for web (in one call)
-val result = FontMake.compile(
-    sourcePath = "/path/to/MyFont.glyphs",
-    options = CompileOptions(
-        formats = listOf(OutputFormat.OTF, OutputFormat.WOFF2_TTF),
-        outputDir = "/path/to/output",
-    )
-)
-
-// Compile with interpolated instances
-val result = FontMake.compile(
+// Variable fonts and interpolated static instances from a designspace
+// (the UFO masters live next to the .designspace file)
+val variable = FontMake.compile(
     sourcePath = "/path/to/MyFont.designspace",
     options = CompileOptions(
-        formats = listOf(OutputFormat.OTF),
+        formats = setOf(OutputFormat.VARIABLE, OutputFormat.WOFF2_VARIABLE, OutputFormat.OTF),
         interpolateInstances = true,
-        flattenComponents = true,
-    )
+        outputDir = "/path/to/output",
+    ),
+)
+
+// Autohinted TTF with a timeout
+val hinted = FontMake.compile(
+    sourcePath = "/path/to/MyFont.ufo",
+    options = CompileOptions(
+        formats = setOf(OutputFormat.TTF),
+        outline = OutlineOptions(autohint = true),
+        outputDir = "/path/to/output",
+        timeout = 5.minutes,
+    ),
 )
 ```
 
-### Convenience Methods
+Sources can be `.ufo`, `.ufoz`, `.designspace`, `.glyphs` or `.glyphspackage`. Variable and interpolatable formats need a multi-master source (`.designspace` or `.glyphs`).
+
+Without `outputDir`, fonts go into fontmake's usual folders (`master_ttf/`, `instance_otf/`, ...) next to the source.
+
+### Outline Options
+
+| Option | fontmake flag | Default |
+|--------|---------------|---------|
+| `removeOverlaps` | `--keep-overlaps` when `false` | fontmake default (remove for static fonts) |
+| `flattenComponents` | `-f` | `false` |
+| `autohint` | `--autohint` / `--no-autohint` | fontmake default |
+| `subroutinize` | `--optimize-cff 2` / `--optimize-cff 1` | fontmake default (subroutinize) |
+| `productionNames` | `--production-names` / `--no-production-names` | fontmake default (on) |
+| `overlapFlags` | post-processing: sets `OVERLAP_SIMPLE`/`OVERLAP_COMPOUND` on every TrueType glyph | `false` |
+| `extraArgs` | passed through verbatim | none |
+
+Outline options apply to every format they affect (e.g. `subroutinize` only to CFF, `autohint` only to TrueType). For different options per format, call `compile` once per set of options. CFF/CFF2 output is not autohinted (`otfautohint` is not bundled).
+
+### Errors
+
+`CompilationResult.Error` has a one-line `message`, the full log (`output`), a `kind` separating source errors from installation problems, and feature-file error locations (`diagnostics`).
+
+### Cancellation
+
+`compile` blocks. Interrupting the thread kills fontmake and cleans up its temporary files. From coroutines, use `runInterruptible` so cancelling the coroutine cancels the build:
 
 ```kotlin
-// Compile to specific output directory with specific formats
-val result = FontMake.compile(
-    sourcePath = "/path/to/MyFont.glyphs",
-    outputDir = "/path/to/output",
-    OutputFormat.OTF,
-    OutputFormat.VARIABLE,
-)
+val result = runInterruptible(Dispatchers.IO) {
+    FontMake.compile(path, options)
+}
 ```
 
 ## Output Formats
@@ -133,75 +145,16 @@ val result = FontMake.compile(
 | `TTF_INTERPOLATABLE` | TTF binaries for merging into variable font |
 | `UFO` | Convert Glyphs sources to UFO |
 
-### Web Font Formats
-
-Web formats are derived from a base format (OTF or TTF) and compressed:
-
-| Format | Description |
-|--------|-------------|
-| `WOFF_TTF` | WOFF from TTF (zlib compressed) |
-| `WOFF_OTF` | WOFF from OTF (zlib compressed) |
-| `WOFF2_TTF` | WOFF2 from TTF (Brotli compressed) |
-| `WOFF2_OTF` | WOFF2 from OTF (Brotli compressed) |
-
-When you request a web format, the library automatically builds the required base format (if not already requested), compresses it, and returns only the formats you asked for.
+Prefix `TTF`, `OTF`, `VARIABLE` or `VARIABLE_CFF2` with `WOFF_` or `WOFF2_` for web fonts, e.g. `WOFF2_VARIABLE`. Only the requested formats are returned.
 
 ## How It Works
 
-This library bundles pre-compiled fontmake binaries created using [Nuitka], a Python-to-native compiler. The binary includes:
+Each platform JAR contains fontmake, Python and all dependencies as a single ~25 MB executable built with [Nuitka], run as a subprocess. Its first run unpacks about 100 MB into the user cache directory (`~/.cache/kotlin-fontmake` on macOS and Linux), so only the first compile is slow.
 
-- Python interpreter (embedded)
-- fontmake and all dependencies (fonttools, ufo2ft, glyphsLib, etc.)
-- Brotli for WOFF2 compression
-- Native extensions
+Current bundle: fontmake 3.12.2 on Python 3.14, built with Nuitka 4.4.
 
-At runtime, the appropriate binary is extracted from JAR resources to a temp directory and executed via subprocess.
+### Using your own binary
 
-## Development
-
-To build this library locally, you need:
-
-- JDK 11 or higher
-- [uv] in your `PATH` (used to create/manage the Python venv and install build deps)
-- A native build toolchain suitable for Nuitka on your OS (compiler/linker)
-- On Linux: `patchelf` (required by Nuitka for onefile/standalone builds)
-
-The build uses a few environment variables you can override:
-
-- `PYTHON_VERSION` (default: `3.11`)
-- `FONTMAKE_VERSION` (default: `3.11.1`)
-- `NUITKA_VERSION` (default: `4.0.1`)
-- `UV_PATH` (default: `uv`) if `uv` is not on your `PATH`
-
-```bash
-# Build the library (also builds the current-platform native fontmake binary)
-./gradlew build
-
-# Run Kotlin tests
-./gradlew test
-
-# Publish to Maven Local (~/.m2/repository)
-./gradlew publishToMavenLocal
-```
-
-## Building Native Binaries
-
-The native binaries are built via GitHub Actions. To build locally:
-
-```bash
-# Install dependencies
-pip install nuitka fontmake
-
-# Build standalone binary
-python -m nuitka \
-    --mode=standalone \
-    --follow-imports \
-    --include-package=fontmake \
-    --include-package=fontTools \
-    --include-package=ufo2ft \
-    --output-filename=fontmake \
-    src/main/python/fontmake_entry.py
-```
+Set the `io.github.adrientetar.fontmake.binary` system property (`FontMake.BINARY_PATH_PROPERTY`) to use a binary your app ships itself, e.g. inside a signed macOS app bundle.
 
 [Nuitka]: https://github.com/Nuitka/Nuitka
-[uv]: https://docs.astral.sh/uv/getting-started/installation/

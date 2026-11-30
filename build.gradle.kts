@@ -21,6 +21,8 @@ repositories {
 dependencies {
     testImplementation(kotlin("test"))
     testImplementation(libs.truth)
+    // Only for testing cancellation from coroutines; the library itself has no coroutines dependency.
+    testImplementation(libs.kotlinx.coroutines.core)
 }
 
 tasks.test {
@@ -59,15 +61,15 @@ val nativeBinaryName = currentOs.map { os ->
 val nativeBinDir = layout.buildDirectory.dir(platformClassifier.map { "native/$it" })
 
 // fontmake version to build
-val fontmakeVersion = providers.environmentVariable("FONTMAKE_VERSION").orElse("3.11.1")
+val fontmakeVersion = providers.environmentVariable("FONTMAKE_VERSION").orElse("3.12.2")
 // Nuitka version to build with
-val nuitkaVersion = providers.environmentVariable("NUITKA_VERSION").orElse("4.0.1")
+val nuitkaVersion = providers.environmentVariable("NUITKA_VERSION").orElse("4.4")
 
 // uv package manager - resolve from PATH (optionally override via UV_PATH)
 val uvPath = providers.environmentVariable("UV_PATH").orElse("uv")
 
 // Python version to use for building the native binary (uv will download if needed)
-val pythonVersion = providers.environmentVariable("PYTHON_VERSION").orElse("3.11")
+val pythonVersion = providers.environmentVariable("PYTHON_VERSION").orElse("3.14")
 
 // Virtual environment directory
 val venvDir = layout.buildDirectory.dir("venv")
@@ -127,7 +129,8 @@ tasks.register<Exec>("installNuitkaDependencies") {
         "--python",
         venvPython.get(),
         "nuitka==${nuitkaVersion.get()}",
-        "fontmake==${fontmakeVersion.get()}",
+        // [all] includes skia-pathops and ttfautohint-py, needed for overlap removal and --autohint.
+        "fontmake[all]==${fontmakeVersion.get()}",
         // These are commonly imported by fontmake's dependency stack but are not
         // declared directly on the fontmake distribution.
         "cu2qu",
@@ -141,7 +144,7 @@ tasks.register<Exec>("installNuitkaDependencies") {
 }
 
 tasks.register<Exec>("buildFontmakeBinary") {
-    description = "Build fontmake as a onefile binary using Nuitka"
+    description = "Build fontmake as a self-contained onefile binary using Nuitka"
     dependsOn("installNuitkaDependencies")
 
     val outputDir = nuitkaOutputDir.get().asFile
@@ -151,6 +154,9 @@ tasks.register<Exec>("buildFontmakeBinary") {
     val nuitkaArgs = listOf(
         "-m", "nuitka",
         "--mode=onefile",
+        // Unpack once into a per-user cache and reuse it. Nuitka checks each file's CRC on start
+        // and replaces changed ones, so upgrades reuse the same folder.
+        "--onefile-tempdir-spec={CACHE_DIR}/kotlin-fontmake",
         // Prefer following imports over forcing entire packages; forcing packages
         // tends to pull in tests and other heavy optional deps.
         "--follow-imports",
@@ -163,6 +169,13 @@ tasks.register<Exec>("buildFontmakeBinary") {
         "--include-package-data=glyphsLib",
         // cffsubr needs its bundled 'tx' binary at runtime
         "--include-package-data=cffsubr",
+        // ttfautohint-py (>= 0.6) runs its bundled 'ttfautohint' executable
+        "--include-package-data=ttfautohint",
+        // ufo2ft loads filters and feature writers by name (from UFO lib keys)
+        "--include-package=ufo2ft.filters",
+        "--include-package=ufo2ft.featureWriters",
+        // Optional overlap-removal backend (--overlaps-backend pathops)
+        "--include-package=pathops",
 
         // Anti-bloat: avoid pulling in interactive shells, test frameworks, docs tooling, etc.
         "--noinclude-setuptools-mode=nofollow",
@@ -210,25 +223,6 @@ tasks.register("prepareNative") {
     dependsOn("copyNativeBinary")
 }
 
-// For tests, ensure the native binary is available as a classpath resource.
-tasks.register<Copy>("copyNativeBinaryForTest") {
-    description = "Copy native fontmake binary to test resources"
-    dependsOn("copyNativeBinary")
-    from(nativeBinDir) {
-        include("fontmake", "fontmake.exe")
-        into("natives/${platformClassifier.get()}")
-    }
-    into(layout.buildDirectory.dir("resources/test"))
-}
-
-tasks.named("processTestResources") {
-    dependsOn("copyNativeBinaryForTest")
-}
-
-tasks.test {
-    dependsOn("copyNativeBinaryForTest")
-}
-
 // Base JAR with only Kotlin code (native binaries are in classifier JARs)
 tasks.jar {
     archiveClassifier.set("")
@@ -242,6 +236,11 @@ val nativeJar by tasks.registering(Jar::class) {
         include("fontmake", "fontmake.exe")
         into("natives/${platformClassifier.get()}")
     }
+}
+
+// Tests use the packaged classifier JAR, exactly as consumers get it.
+dependencies {
+    testRuntimeOnly(files(nativeJar))
 }
 
 // Platform-specific native JARs (used by CI publish job when multiple native binaries are present)

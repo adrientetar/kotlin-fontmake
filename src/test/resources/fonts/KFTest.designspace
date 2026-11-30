@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<designspace format="5.0">
+  <axes>
+    <axis tag="wght" name="Weight" minimum="400" maximum="700" default="400"/>
+  </axes>
+  <sources>
+    <source filename="KFTest-Regular.ufo" name="Regular" familyname="KFTest" stylename="Regular">
+      <location>
+        <dimension name="Weight" xvalue="400"/>
+      </location>
+    </source>
+    <source filename="KFTest-Bold.ufo" name="Bold" familyname="KFTest" stylename="Bold">
+      <location>
+        <dimension name="Weight" xvalue="700"/>
+      </location>
+    </source>
+  </sources>
+  <instances>
+    <instance name="KFTest Regular" familyname="KFTest" stylename="Regular" filename="instances/KFTest-Regular.ufo">
+      <location>
+        <dimension name="Weight" xvalue="400"/>
+      </location>
+    </instance>
+    <instance name="KFTest Medium" familyname="KFTest" stylename="Medium" filename="instances/KFTest-Medium.ufo">
+      <location>
+        <dimension name="Weight" xvalue="550"/>
+      </location>
+    </instance>
+    <instance name="KFTest Bold" familyname="KFTest" stylename="Bold" filename="instances/KFTest-Bold.ufo">
+      <location>
+        <dimension name="Weight" xvalue="700"/>
+      </location>
+    </instance>
+  </instances>
+</designspace>

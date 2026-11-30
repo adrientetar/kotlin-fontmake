@@ -1,32 +1,11 @@
-/*
- * Copyright 2025 the kotlin-fontmake authors
- * SPDX-License-Identifier: Apache-2.0
- */
-
 package io.github.adrientetar.fontmake
 
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.condition.EnabledIf
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 
 class FontmakeTest {
-
-    private fun hasNativeBinary(): Boolean {
-        return try {
-            FontMake.version() != null
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    @Test
-    @EnabledIf("hasNativeBinary")
-    fun `version returns non-null string`() {
-        val version = FontMake.version()
-        assertThat(version).isNotNull()
-        // Version string is just the version number, e.g. "3.11.1"
-        assertThat(version).matches("\\d+\\.\\d+\\.\\d+")
-    }
 
     @Test
     fun `compile returns error for non-existent file`() {
@@ -35,63 +14,85 @@ class FontmakeTest {
         assertThat(result).isInstanceOf(CompilationResult.Error::class.java)
         val error = result as CompilationResult.Error
         assertThat(error.message).contains("not found")
+        assertThat(error.kind).isEqualTo(ErrorKind.SOURCE_NOT_FOUND)
     }
 
     @Test
-    fun `compile options builds correct command line`() {
-        val options = CompileOptions(
-            outputs = listOf(
-                OutputRequest(OutputFormat.OTF, OutlineOptions(removeOverlaps = true)),
-                OutputRequest(OutputFormat.VARIABLE, OutlineOptions(removeOverlaps = false)),
+    fun `compile rejects unsupported source types`(@TempDir dir: File) {
+        val source = File(dir, "font.txt").apply { writeText("") }
+
+        val error = FontMake.compile(source.path) as CompilationResult.Error
+
+        assertThat(error.kind).isEqualTo(ErrorKind.INVALID_OPTIONS)
+    }
+
+    @Test
+    fun `compile rejects variable output from a single UFO`(@TempDir dir: File) {
+        val ufo = File(dir, "Font.ufo").apply { mkdirs() }
+
+        val error = FontMake.compile(
+            ufo.path,
+            CompileOptions(formats = setOf(OutputFormat.WOFF2_VARIABLE)),
+        ) as CompilationResult.Error
+
+        assertThat(error.kind).isEqualTo(ErrorKind.INVALID_OPTIONS)
+        assertThat(error.message).contains("designspace")
+    }
+
+    @Test
+    fun `a full family export is split into runs fontmake accepts`() {
+        // See Build.planRuns for why each split is needed.
+        val runs = Build.planRuns(
+            setOf(
+                OutputFormat.VARIABLE,
+                OutputFormat.VARIABLE_CFF2,
+                OutputFormat.WOFF2_VARIABLE,
+                OutputFormat.OTF,
+                OutputFormat.OTF_CFF2,
+                OutputFormat.TTF,
+                OutputFormat.WOFF2_TTF,
             ),
             interpolateInstances = true,
-            outputDir = "/tmp/output",
         )
 
-        // Verify options are set correctly
-        assertThat(options.outputs.map { it.format }).containsExactly(OutputFormat.OTF, OutputFormat.VARIABLE)
-        assertThat(options.interpolateInstances).isTrue()
-        assertThat(options.outputDir).isEqualTo("/tmp/output")
+        assertThat(runs).containsExactly(
+            Build.FontmakeRun(listOf(OutputFormat.VARIABLE), interpolateInstances = false),
+            Build.FontmakeRun(listOf(OutputFormat.VARIABLE_CFF2), interpolateInstances = false),
+            Build.FontmakeRun(listOf(OutputFormat.OTF, OutputFormat.TTF), interpolateInstances = true),
+            Build.FontmakeRun(listOf(OutputFormat.OTF_CFF2), interpolateInstances = true),
+        )
     }
 
     @Test
-    fun `planner reuses base build when options match`() {
-        val options = CompileOptions(
-            outputs = listOf(
-                OutputRequest(OutputFormat.TTF, OutlineOptions(removeOverlaps = true)),
-                OutputRequest(OutputFormat.WOFF2_TTF, OutlineOptions(removeOverlaps = true)),
-            ),
-        )
+    fun `default export options leave fontmake's defaults alone`() {
+        val run = Build.FontmakeRun(listOf(OutputFormat.OTF), interpolateInstances = false)
 
-        val plan = FontMake.planInvocations(options)
+        val args = Build.fontmakeArguments("Font.ufo", run, OutlineOptions(), outputDir = null)
 
-        assertThat(plan).hasSize(1)
-        assertThat(plan[0].formatsToBuild).containsExactly(OutputFormat.TTF)
-        assertThat(plan[0].requestedNativeFormats).containsExactly(OutputFormat.TTF)
-        assertThat(plan[0].requestedWebFormats).containsExactly(OutputFormat.WOFF2_TTF)
+        assertThat(args).containsExactly("Font.ufo", "-o", "otf").inOrder()
     }
 
     @Test
-    fun `planner splits builds when options differ`() {
-        val options = CompileOptions(
-            outputs = listOf(
-                OutputRequest(OutputFormat.TTF, OutlineOptions(extraArgs = listOf("--foo"))),
-                OutputRequest(OutputFormat.WOFF2_TTF, OutlineOptions(extraArgs = emptyList())),
-            ),
+    fun `export options are passed to fontmake whether turned on or off`() {
+        val run = Build.FontmakeRun(listOf(OutputFormat.OTF), interpolateInstances = false)
+
+        val on = Build.fontmakeArguments(
+            "Font.ufo",
+            run,
+            OutlineOptions(flattenComponents = true, autohint = true, subroutinize = true, productionNames = true),
+            outputDir = "/tmp/out",
+        )
+        val off = Build.fontmakeArguments(
+            "Font.ufo",
+            run,
+            OutlineOptions(removeOverlaps = false, autohint = false, subroutinize = false, productionNames = false),
+            outputDir = null,
         )
 
-        val plan = FontMake.planInvocations(options)
-
-        assertThat(plan).hasSize(2)
-        assertThat(plan.flatMap { it.formatsToBuild }).contains(OutputFormat.TTF)
-    }
-
-    @Test
-    fun `output format flags are correct`() {
-        assertThat(OutputFormat.OTF.flag).isEqualTo("otf")
-        assertThat(OutputFormat.TTF.flag).isEqualTo("ttf")
-        assertThat(OutputFormat.VARIABLE.flag).isEqualTo("variable")
-        assertThat(OutputFormat.VARIABLE_CFF2.flag).isEqualTo("variable-cff2")
-        assertThat(OutputFormat.OTF_CFF2.flag).isEqualTo("otf-cff2")
+        assertThat(on).containsAtLeast("--output-dir", "/tmp/out").inOrder()
+        assertThat(on).containsAtLeast("-f", "--autohint", "--production-names")
+        assertThat(on).containsAtLeast("--optimize-cff", "2").inOrder()
+        assertThat(off).containsAtLeast("--keep-overlaps", "--no-autohint", "--no-production-names")
+        assertThat(off).containsAtLeast("--optimize-cff", "1").inOrder()
     }
 }

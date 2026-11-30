@@ -1,10 +1,12 @@
 [versions]
 kotlin = "2.2.21"
 truth = "1.4.4"
+coroutines = "1.10.2"
 mavenPublish = "0.34.0"
 
 [libraries]
 truth = { module = "com.google.truth:truth", version.ref = "truth" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

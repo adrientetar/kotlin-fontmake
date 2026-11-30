@@ -5,14 +5,10 @@ on:
     tags:
       - 'v*'
 
-env:
-  FONTMAKE_VERSION: '3.11.1'
-  NUITKA_VERSION: '4.0.1'
-  PYTHON_VERSION: '3.11'
-
 jobs:
   build-native:
     strategy:
+      fail-fast: true
       matrix:
         include:
           - os: macos-latest       # Apple Silicon runner
@@ -36,6 +32,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
       - name: Install uv
         uses: astral-sh/setup-uv@v4
 
@@ -50,58 +52,40 @@ jobs:
         run: |
           brew install ccache
 
-      - name: Create venv and install dependencies
-        run: |
-          uv venv --python ${{ env.PYTHON_VERSION }}
-          uv pip install setuptools nuitka==${{ env.NUITKA_VERSION }} fontmake==${{ env.FONTMAKE_VERSION }} cu2qu defcon mutatorMath fs brotli
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Build fontmake with Nuitka
+      # Tests run the binary from the packaged classifier JAR.
+      - name: Build and test
+        run: ./gradlew build -Prelease
+
+      - name: Smoke test packaged binary from a clean location
         shell: bash
         run: |
-          source .venv/bin/activate || source .venv/Scripts/activate
-          python -m nuitka \
-            --mode=standalone \
-            --include-package=fontmake \
-            --include-package=openstep_plist \
-            --include-package=glyphsLib.filters \
-            --include-package-data=glyphsLib \
-            --include-package-data=cffsubr \
-            --noinclude-setuptools-mode=nofollow \
-            --noinclude-pytest-mode=nofollow \
-            --noinclude-unittest-mode=nofollow \
-            --noinclude-pydoc-mode=nofollow \
-            --noinclude-IPython-mode=nofollow \
-            --nofollow-import-to=doctest \
-            --output-filename=${{ matrix.binary-name }} \
-            --output-dir=build/nuitka \
-            --remove-output \
-            --assume-yes-for-downloads \
-            src/main/python/fontmake_entry.py
-
-      - name: Package binary (Unix)
-        if: runner.os != 'Windows'
-        run: |
-          mkdir -p build/native/${{ matrix.classifier }}
-          cp build/nuitka/fontmake_entry.dist/${{ matrix.binary-name }} build/native/${{ matrix.classifier }}/
-
-      - name: Package binary (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path build/native/${{ matrix.classifier }}
-          Copy-Item build/nuitka/fontmake_entry.dist/${{ matrix.binary-name }} build/native/${{ matrix.classifier }}/
-
-      - name: Test binary
-        shell: bash
-        run: |
-          ./build/native/${{ matrix.classifier }}/${{ matrix.binary-name }} --version || true
+          jar=$(ls build/libs/*-${{ matrix.classifier }}.jar)
+          smoke="$RUNNER_TEMP/smoke"
+          rm -rf "$smoke" && mkdir -p "$smoke"
+          (cd "$smoke" && unzip -q "$GITHUB_WORKSPACE/$jar")
+          ls -la "$smoke/natives/${{ matrix.classifier }}"
+          test "$(ls "$smoke/natives/${{ matrix.classifier }}" | wc -l)" -eq 1
+          bin="$smoke/natives/${{ matrix.classifier }}/${{ matrix.binary-name }}"
+          chmod +x "$bin"
+          "$bin" --version
 
       - name: Upload native binary
         uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.classifier }}
           path: build/native/${{ matrix.classifier }}/${{ matrix.binary-name }}
+          if-no-files-found: error
           retention-days: 1
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-${{ matrix.classifier }}
+          path: build/reports/tests/
 
   publish:
     runs-on: ubuntu-latest
@@ -134,6 +118,12 @@ jobs:
             cp "$dir"/* "build/native/$classifier/"
           done
           ls -la build/native/*/
+          for classifier in macos-arm64 macos-x64 linux-x64 linux-arm64 windows-x64; do
+            if [ -z "$(ls -A "build/native/$classifier" 2>/dev/null)" ]; then
+              echo "Missing native binary for $classifier" >&2
+              exit 1
+            fi
+          done
 
       - name: Build JARs
         run: |

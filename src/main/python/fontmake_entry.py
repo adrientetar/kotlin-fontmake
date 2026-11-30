@@ -2,7 +2,15 @@
 """
 Entry point for the bundled fontmake binary.
 
-This script wraps fontmake and adds WOFF/WOFF2 compression support.
+This script wraps fontmake and adds a few helper commands used by the Kotlin
+wrapper:
+
+    fontmake --compress <woff|woff2> <input> <output>
+    fontmake --set-overlap-flags <font>...
+
+Anything else is passed through to fontmake unchanged.
+
+The helpers live here to reuse the fontTools bundled with fontmake.
 """
 import sys
 
@@ -24,18 +32,33 @@ def compress_font(format_type, input_path, output_path):
     return 0
 
 
+def set_overlap_flags(paths):
+    """Set Apple's overlap flags on every glyph of TrueType fonts; CFF fonts are skipped."""
+    from fontTools.ttLib import TTFont
+    from fontTools.varLib.instancer import setMacOverlapFlags
+
+    for path in paths:
+        font = TTFont(path)
+        if 'glyf' not in font:
+            continue
+        setMacOverlapFlags(font['glyf'])
+        font.save(path)
+        print(f'Set overlap flags: {path}')
+    return 0
+
+
 def main():
-    # Handle --compress command for WOFF/WOFF2 conversion
-    if len(sys.argv) >= 2 and sys.argv[1] == '--compress':
-        if len(sys.argv) != 5:
+    args = sys.argv[1:]
+
+    if args and args[0] == '--compress':
+        if len(args) != 4:
             print('Usage: fontmake --compress <woff|woff2> <input> <output>', file=sys.stderr)
             return 1
-        format_type = sys.argv[2]
-        input_path = sys.argv[3]
-        output_path = sys.argv[4]
-        return compress_font(format_type, input_path, output_path)
+        return compress_font(args[1], args[2], args[3])
 
-    # Otherwise, run fontmake normally
+    if args and args[0] == '--set-overlap-flags':
+        return set_overlap_flags(args[1:])
+
     from fontmake.__main__ import main as fontmake_main
     return fontmake_main()
 
