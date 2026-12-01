@@ -38,6 +38,11 @@ internal class Sfnt(file: File) {
         }
     }
 
+    fun table(tag: String): ByteArray {
+        val (offset, length) = tables.getValue(tag)
+        return data.array().copyOfRange(offset, offset + length)
+    }
+
     /** For each simple glyph with contours, whether OVERLAP_SIMPLE is set on its first point. */
     fun simpleGlyphOverlapFlags(): List<Boolean> {
         val (headOffset, _) = tables.getValue("head")

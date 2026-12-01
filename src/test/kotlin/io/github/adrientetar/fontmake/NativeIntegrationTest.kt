@@ -1,6 +1,7 @@
 package io.github.adrientetar.fontmake
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -80,6 +81,31 @@ class NativeIntegrationTest {
         assertThat(statics.map { it.name }).containsExactly("KFTest-Regular.otf", "KFTest-Medium.otf", "KFTest-Bold.otf")
         statics.forEach { assertThat(Sfnt(File(it.path)).tables).doesNotContainKey("fvar") }
         assertThat(fonts.filter { it.name.endsWith(".woff2") }).hasSize(1)
+    }
+
+    @Test
+    fun `autohint hints CFF instances and CFF2 variable fonts`(@TempDir dir: File) {
+        val designspace = TestFonts.designspace(dir)
+
+        // No subroutinization on either side, so hints are the only possible difference.
+        fun compile(autohint: Boolean) = FontMake.compile(
+            designspace.path,
+            CompileOptions(
+                formats = setOf(OutputFormat.OTF, OutputFormat.VARIABLE_CFF2),
+                interpolateInstances = true,
+                outline = OutlineOptions(autohint = autohint, subroutinize = false),
+                outputDir = File(dir, "out-$autohint").path,
+            ),
+        ).successOrFail().fonts.associate { font ->
+            val sfnt = Sfnt(File(font.path))
+            font.name to sfnt.table(if ("CFF2" in sfnt.tables) "CFF2" else "CFF ")
+        }
+
+        val hinted = compile(autohint = true)
+        val unhinted = compile(autohint = false)
+        assertThat(hinted.keys).hasSize(4)
+        assertThat(hinted.keys).isEqualTo(unhinted.keys)
+        hinted.forEach { (name, cff) -> assertWithMessage(name).that(cff).isNotEqualTo(unhinted.getValue(name)) }
     }
 
     @Test
