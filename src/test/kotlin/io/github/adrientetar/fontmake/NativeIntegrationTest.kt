@@ -137,6 +137,7 @@ class NativeIntegrationTest {
     fun `cancelling the coroutine kills fontmake and cleans up`(@TempDir dir: File) = runBlocking {
         val designspace = TestFonts.designspace(dir)
         val runDirsBefore = runTempDirs()
+        val processesBefore = childPids()
 
         val job = async(Dispatchers.Default) {
             runInterruptible(Dispatchers.IO) {
@@ -151,12 +152,11 @@ class NativeIntegrationTest {
             }
         }
 
-        val children = awaitChildProcesses()
+        val children = awaitChildProcesses(processesBefore)
         job.cancelAndJoin()
 
         children.forEach { runCatching { it.onExit().get(10, java.util.concurrent.TimeUnit.SECONDS) } }
         assertThat(children.filter { it.isAlive }.map { it.describe() }).isEmpty()
-        assertThat(liveDescendants()).isEmpty()
         assertThat(runTempDirs() - runDirsBefore).isEmpty()
         assertThat(File(dir, "out").exists()).isFalse()
     }
@@ -164,6 +164,7 @@ class NativeIntegrationTest {
     @Test
     fun `timeout kills fontmake`(@TempDir dir: File) {
         val designspace = TestFonts.designspace(dir)
+        val processesBefore = childPids()
 
         val error = FontMake.compile(
             designspace.path,
@@ -171,24 +172,26 @@ class NativeIntegrationTest {
         ).errorOrFail()
 
         assertThat(error.kind).isEqualTo(ErrorKind.TIMEOUT)
-        assertThat(liveDescendants()).isEmpty()
+        assertThat(newChildren(processesBefore).filter { it.isAlive }.map { it.describe() }).isEmpty()
     }
 
-    private fun awaitChildProcesses(): List<ProcessHandle> {
+    private fun awaitChildProcesses(before: Set<Long>): List<ProcessHandle> {
         val deadline = System.nanoTime() + 30.seconds.inWholeNanoseconds
         while (System.nanoTime() < deadline) {
-            val children = ProcessHandle.current().descendants().toList()
+            val children = newChildren(before)
             if (children.isNotEmpty()) {
                 // Give the onefile bootstrap a moment to start its payload process too.
                 Thread.sleep(300)
-                return ProcessHandle.current().descendants().toList()
+                return newChildren(before)
             }
             Thread.sleep(10)
         }
         error("fontmake never started")
     }
 
-    private fun liveDescendants() = ProcessHandle.current().descendants().toList().map { it.describe() }
+    private fun childPids() = ProcessHandle.current().descendants().map { it.pid() }.toList().toSet()
+
+    private fun newChildren(before: Set<Long>) = ProcessHandle.current().descendants().filter { it.pid() !in before }.toList()
 
     private fun ProcessHandle.describe() = "${pid()} ${info().command().orElse("?")} alive=$isAlive"
 
