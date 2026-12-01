@@ -7,6 +7,7 @@ wrapper:
 
     fontmake --compress <woff|woff2> <input> <output>
     fontmake --set-overlap-flags <font>...
+    fontmake --autohint-cff [--no-subroutinize] <font>...
 
 Anything else is passed through to fontmake unchanged.
 
@@ -47,6 +48,29 @@ def set_overlap_flags(paths):
     return 0
 
 
+def autohint_cff(args):
+    """Hint CFF/CFF2 fonts in place with otfautohint, then re-subroutinize them."""
+    from afdko.otfautohint.__main__ import main as otfautohint
+    from cffsubr import subroutinize
+    from fontTools.ttLib import TTFont
+
+    resubroutinize = '--no-subroutinize' not in args
+    paths = [a for a in args if a != '--no-subroutinize']
+    for path in paths:
+        # One process: no multiprocessing pool in a compiled binary. Hint stems even
+        # when the font has no alignment zones (postscriptBlueValues).
+        if otfautohint(['--processes', '1', '--no-zones-stems', path]):
+            print(f'otfautohint failed: {path}', file=sys.stderr)
+            return 1
+        # Hinting flattens the charstrings.
+        if resubroutinize:
+            font = TTFont(path)
+            subroutinize(font)
+            font.save(path)
+        print(f'Autohinted: {path}')
+    return 0
+
+
 def main():
     args = sys.argv[1:]
 
@@ -58,6 +82,9 @@ def main():
 
     if args and args[0] == '--set-overlap-flags':
         return set_overlap_flags(args[1:])
+
+    if args and args[0] == '--autohint-cff':
+        return autohint_cff(args[1:])
 
     use_bundled_ttfautohint()
     from fontmake.__main__ import main as fontmake_main

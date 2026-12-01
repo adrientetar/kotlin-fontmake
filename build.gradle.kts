@@ -1,4 +1,6 @@
 import java.io.File
+import java.net.URI
+import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -87,6 +89,41 @@ val nuitkaOutputDir = layout.buildDirectory.dir("nuitka")
 
 val fontmakeEntryPoint = file("src/main/python/fontmake_entry.py")
 
+// otfautohint (CFF autohinting) is pure Python, but afdko has no wheels for current Python,
+// so take just that module from the afdko source release.
+val afdkoVersion = "5.0.1"
+val afdkoSha256 = "7b2d3d659accf174cf5529ca50a389a67500f431647c4e86750cc14142153a41"
+val afdkoArchive = layout.buildDirectory.file("downloads/afdko-$afdkoVersion.tar.gz")
+val afdkoPythonDir = layout.buildDirectory.dir("afdko")
+
+val downloadAfdko = tasks.register("downloadAfdko") {
+    description = "Download the afdko source release"
+    val archive = afdkoArchive.get().asFile
+    inputs.property("afdkoSha256", afdkoSha256)
+    outputs.file(archive)
+    doLast {
+        val url = URI("https://github.com/adobe-type-tools/afdko/archive/refs/tags/$afdkoVersion.tar.gz").toURL()
+        archive.parentFile.mkdirs()
+        url.openStream().use { input -> archive.outputStream().use { input.copyTo(it) } }
+        val sha256 = MessageDigest.getInstance("SHA-256").digest(archive.readBytes()).joinToString("") { "%02x".format(it) }
+        if (sha256 != afdkoSha256) {
+            archive.delete()
+            throw GradleException("afdko $afdkoVersion checksum mismatch: $sha256")
+        }
+    }
+}
+
+tasks.register<Sync>("extractOtfautohint") {
+    description = "Extract otfautohint from the afdko source release"
+    from(downloadAfdko.map { tarTree(resources.gzip(afdkoArchive.get().asFile)) }) {
+        include("*/python/afdko/__init__.py", "*/python/afdko/otfautohint/**")
+        // afdko-<version>/python/afdko/... -> afdko/...
+        eachFile { relativePath = RelativePath(true, *relativePath.segments.drop(2).toTypedArray()) }
+    }
+    includeEmptyDirs = false
+    into(afdkoPythonDir)
+}
+
 // Create virtual environment with uv
 tasks.register<Exec>("createVenv") {
     description = "Create Python virtual environment using uv"
@@ -139,13 +176,15 @@ tasks.register<Exec>("installNuitkaDependencies") {
         "fs",
         // Brotli is required for WOFF2 compression
         "brotli",
+        // otfautohint's overlap handling
+        "booleanOperations",
     )
     workingDir = projectDir
 }
 
 tasks.register<Exec>("buildFontmakeBinary") {
     description = "Build fontmake as a self-contained onefile binary using Nuitka"
-    dependsOn("installNuitkaDependencies")
+    dependsOn("installNuitkaDependencies", "extractOtfautohint")
 
     val outputDir = nuitkaOutputDir.get().asFile
     val outputBinary = outputDir.resolve(nativeBinaryName.get())
@@ -198,6 +237,7 @@ tasks.register<Exec>("buildFontmakeBinary") {
     // Track inputs so Gradle knows when to rebuild
     inputs.property("nuitkaArgs", nuitkaArgs)
     inputs.file(fontmakeEntryPoint)
+    inputs.dir(afdkoPythonDir)
 
     // Track output binary specifically (not the whole dir which Nuitka cleans)
     outputs.file(outputBinary)
@@ -208,6 +248,8 @@ tasks.register<Exec>("buildFontmakeBinary") {
 
     executable = venvPython.get()
     args(nuitkaArgs)
+    // Lets Nuitka find the extracted afdko package.
+    environment("PYTHONPATH", afdkoPythonDir.get().asFile.absolutePath)
     workingDir = projectDir
 }
 

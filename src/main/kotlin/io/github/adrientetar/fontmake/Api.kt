@@ -87,7 +87,7 @@ data class OutlineOptions(
     val removeOverlaps: Boolean? = null,
     /** Flatten nested components. */
     val flattenComponents: Boolean = false,
-    /** Run ttfautohint on static TrueType outputs. null = fontmake default. */
+    /** Autohint static TrueType (ttfautohint) and CFF/CFF2 (otfautohint) outputs. null = fontmake default. */
     val autohint: Boolean? = null,
     /** Extra fontmake arguments, passed verbatim. */
     val extraArgs: List<String> = emptyList(),

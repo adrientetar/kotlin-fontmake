@@ -110,13 +110,13 @@ Without `outputDir`, fonts go into fontmake's usual folders (`master_ttf/`, `ins
 |--------|---------------|---------|
 | `removeOverlaps` | `--keep-overlaps` when `false` | fontmake default (remove for static fonts) |
 | `flattenComponents` | `-f` | `false` |
-| `autohint` | `--autohint` / `--no-autohint` | fontmake default |
+| `autohint` | `--autohint` / `--no-autohint`; when `true`, also otfautohint on CFF/CFF2 | fontmake default |
 | `subroutinize` | `--optimize-cff 2` / `--optimize-cff 1` | fontmake default (subroutinize) |
 | `productionNames` | `--production-names` / `--no-production-names` | fontmake default (on) |
 | `overlapFlags` | post-processing: sets `OVERLAP_SIMPLE`/`OVERLAP_COMPOUND` on every TrueType glyph | `false` |
 | `extraArgs` | passed through verbatim | none |
 
-Outline options apply to every format they affect (e.g. `subroutinize` only to CFF, `autohint` only to TrueType). For different options per format, call `compile` once per set of options. CFF/CFF2 output is not autohinted (`otfautohint` is not bundled).
+Outline options apply to every format they affect (e.g. `subroutinize` only to CFF). For different options per format, call `compile` once per set of options. Interpolatable masters are not autohinted.
 
 ### Errors
 
@@ -151,7 +151,7 @@ Prefix `TTF`, `OTF`, `VARIABLE` or `VARIABLE_CFF2` with `WOFF_` or `WOFF2_` for 
 
 Each platform JAR contains fontmake, Python and all dependencies as a single ~25 MB executable built with [Nuitka], run as a subprocess. Its first run unpacks about 100 MB into the user cache directory (`~/.cache/kotlin-fontmake` on macOS and Linux), so only the first compile is slow.
 
-Current bundle: fontmake 3.12.2 on Python 3.14, built with Nuitka 4.4.
+Current bundle: fontmake 3.12.2 and otfautohint from afdko 5.0.1, on Python 3.14, built with Nuitka 4.4.
 
 ### Using your own binary
 

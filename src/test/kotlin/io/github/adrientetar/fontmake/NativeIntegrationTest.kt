@@ -40,8 +40,9 @@ class NativeIntegrationTest {
             ),
         )
 
-        val fonts = result.successOrFail().fonts.map { it.name }
-        assertThat(fonts).containsExactly("KFTest-Regular.otf", "KFTest-Regular.ttf", "KFTest-Regular.woff2")
+        val success = result.successOrFail()
+        assertThat(success.fonts.map { it.name }).containsExactly("KFTest-Regular.otf", "KFTest-Regular.ttf", "KFTest-Regular.woff2")
+        assertThat(success.output).contains("Autohinted: ")
         assertThat(Sfnt(File(out, "KFTest-Regular.otf")).tables).containsKey("CFF ")
         assertThat(Sfnt(File(out, "KFTest-Regular.ttf")).tables.keys).containsAtLeast("glyf", "fpgm")
 

@@ -13,7 +13,7 @@ import kotlin.time.TimeSource
  * 1. Check the source supports the requested formats.
  * 2. Plan fontmake runs: one run can't build every combination of formats (see [planRuns]).
  * 3. Run fontmake for each, in a temporary build directory.
- * 4. Post-process: set overlap flags, compress web fonts, drop unrequested formats.
+ * 4. Post-process: set overlap flags, autohint CFF, compress web fonts, drop unrequested formats.
  * 5. Once every run has succeeded, move the fonts to their destination, so failures
  *    and cancellations leave it untouched.
  */
@@ -224,7 +224,15 @@ internal object Build {
         val fonts = findFontFiles(outDir)
 
         if (options.outline.overlapFlags) {
-            setOverlapFlags(fonts, deadline, log)?.let { return it }
+            val ttfs = fonts.filter { it.extension.equals("ttf", ignoreCase = true) }
+            runOnFonts(listOf("--set-overlap-flags"), ttfs, "Failed to set overlap flags", deadline, log)?.let { return it }
+        }
+        // fontmake only runs ttfautohint. Interpolatable masters stay unhinted, as hinting
+        // each one separately would make them incompatible.
+        if (options.outline.autohint == true && OutputFormat.OTF_INTERPOLATABLE !in run.formats) {
+            val otfs = fonts.filter { it.extension.equals("otf", ignoreCase = true) }
+            val command = listOf("--autohint-cff") + if (options.outline.subroutinize == false) listOf("--no-subroutinize") else emptyList()
+            runOnFonts(command, otfs, "Failed to autohint CFF", deadline, log)?.let { return it }
         }
         val webFonts = mutableListOf<File>()
         compressWebFonts(fonts, run, options.formats, deadline, log, into = webFonts)?.let { return it }
@@ -236,17 +244,22 @@ internal object Build {
         )
     }
 
-    /** Returns an error, or null on success. */
-    private fun setOverlapFlags(fonts: List<File>, deadline: TimeMark?, log: StringBuilder): CompilationResult.Error? {
-        val ttfs = fonts.filter { it.extension.equals("ttf", ignoreCase = true) }
-        if (ttfs.isEmpty()) return null
+    /** Run a helper command that edits [fonts] in place. Returns an error, or null on success. */
+    private fun runOnFonts(
+        command: List<String>,
+        fonts: List<File>,
+        failure: String,
+        deadline: TimeMark?,
+        log: StringBuilder,
+    ): CompilationResult.Error? {
+        if (fonts.isEmpty()) return null
 
-        val step = runPostProcessStep(listOf("--set-overlap-flags") + ttfs.map { it.absolutePath }, deadline)
+        val step = runPostProcessStep(command + fonts.map { it.absolutePath }, deadline)
             ?: return timedOut(log.toString())
         log.append(step.output)
         if (step.exitCode != 0) {
             val reason = step.output.trim().lines().lastOrNull().orEmpty()
-            return error("Failed to set overlap flags: $reason", ErrorKind.INTERNAL, log.toString(), step.exitCode)
+            return error("$failure: $reason", ErrorKind.INTERNAL, log.toString(), step.exitCode)
         }
         return null
     }
