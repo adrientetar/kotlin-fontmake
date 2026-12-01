@@ -26,7 +26,7 @@ class NativeIntegrationTest {
     }
 
     @Test
-    fun `compiles a UFO to static and web formats`(@TempDir dir: File) {
+    fun `compiles an autohinted UFO to static and web formats`(@TempDir dir: File) {
         val ufo = TestFonts.ufo(dir)
         val out = File(dir, "out")
         val tempDirsBefore = runTempDirs()
@@ -35,6 +35,7 @@ class NativeIntegrationTest {
             ufo.path,
             CompileOptions(
                 formats = setOf(OutputFormat.OTF, OutputFormat.TTF, OutputFormat.WOFF2_TTF),
+                outline = OutlineOptions(autohint = true),
                 outputDir = out.path,
             ),
         )
@@ -42,7 +43,7 @@ class NativeIntegrationTest {
         val fonts = result.successOrFail().fonts.map { it.name }
         assertThat(fonts).containsExactly("KFTest-Regular.otf", "KFTest-Regular.ttf", "KFTest-Regular.woff2")
         assertThat(Sfnt(File(out, "KFTest-Regular.otf")).tables).containsKey("CFF ")
-        assertThat(Sfnt(File(out, "KFTest-Regular.ttf")).tables).containsKey("glyf")
+        assertThat(Sfnt(File(out, "KFTest-Regular.ttf")).tables.keys).containsAtLeast("glyf", "fpgm")
 
         assertThat(runTempDirs() - tempDirsBefore).isEmpty()
     }
@@ -153,9 +154,9 @@ class NativeIntegrationTest {
         val children = awaitChildProcesses()
         job.cancelAndJoin()
 
-        children.forEach { it.onExit().get(10, java.util.concurrent.TimeUnit.SECONDS) }
-        assertThat(children.filter { it.isAlive }).isEmpty()
-        assertThat(ProcessHandle.current().descendants().toList()).isEmpty()
+        children.forEach { runCatching { it.onExit().get(10, java.util.concurrent.TimeUnit.SECONDS) } }
+        assertThat(children.filter { it.isAlive }.map { it.describe() }).isEmpty()
+        assertThat(liveDescendants()).isEmpty()
         assertThat(runTempDirs() - runDirsBefore).isEmpty()
         assertThat(File(dir, "out").exists()).isFalse()
     }
@@ -170,7 +171,7 @@ class NativeIntegrationTest {
         ).errorOrFail()
 
         assertThat(error.kind).isEqualTo(ErrorKind.TIMEOUT)
-        assertThat(ProcessHandle.current().descendants().toList()).isEmpty()
+        assertThat(liveDescendants()).isEmpty()
     }
 
     private fun awaitChildProcesses(): List<ProcessHandle> {
@@ -186,6 +187,10 @@ class NativeIntegrationTest {
         }
         error("fontmake never started")
     }
+
+    private fun liveDescendants() = ProcessHandle.current().descendants().toList().map { it.describe() }
+
+    private fun ProcessHandle.describe() = "${pid()} ${info().command().orElse("?")} alive=$isAlive"
 
     private fun runTempDirs(): Set<String> =
         File(System.getProperty("java.io.tmpdir")).listFiles { f -> f.name.startsWith("kotlin-fontmake-run") || f.name.startsWith("kotlin-fontmake-build") }

@@ -59,8 +59,17 @@ def main():
     if args and args[0] == '--set-overlap-flags':
         return set_overlap_flags(args[1:])
 
+    use_bundled_ttfautohint()
     from fontmake.__main__ import main as fontmake_main
     return fontmake_main()
+
+
+def use_bundled_ttfautohint():
+    """fontmake runs `sys.executable -m ttfautohint`, which a compiled binary can't do."""
+    import fontmake.ttfautohint
+    from ttfautohint import _executable_path
+
+    fontmake.ttfautohint._which_ttfautohint = lambda: [_executable_path()]
 
 
 if __name__ == '__main__':

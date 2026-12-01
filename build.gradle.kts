@@ -169,8 +169,11 @@ tasks.register<Exec>("buildFontmakeBinary") {
         "--include-package-data=glyphsLib",
         // cffsubr needs its bundled 'tx' binary at runtime
         "--include-package-data=cffsubr",
+        // Nuitka never treats .exe files as package data unless a pattern names them (Windows).
+        "--include-package-data=cffsubr:*.exe",
         // ttfautohint-py (>= 0.6) runs its bundled 'ttfautohint' executable
         "--include-package-data=ttfautohint",
+        "--include-package-data=ttfautohint:*.exe",
         // ufo2ft loads filters and feature writers by name (from UFO lib keys)
         "--include-package=ufo2ft.filters",
         "--include-package=ufo2ft.featureWriters",
