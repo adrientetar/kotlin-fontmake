@@ -180,7 +180,7 @@ tasks.register<Exec>("installNuitkaDependencies") {
         "booleanOperations",
     )
     // Platforms without a ttfautohint-py wheel (linux-arm64) build it from source; without this
-    // the source build skips the ttfautohint executable. Needs autotools, libtool, bison and flex.
+    // the source build skips the ttfautohint executable. Needs autotools, libtool, bison, flex and ragel.
     environment("TTFAUTOHINTPY_BUNDLE_EXE", "1")
     workingDir = projectDir
 }
