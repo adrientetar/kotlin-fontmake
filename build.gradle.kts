@@ -200,9 +200,9 @@ tasks.register<Exec>("buildFontmakeBinary") {
     val nuitkaArgs = listOf(
         "-m", "nuitka",
         "--mode=onefile",
-        // Unpack once into a per-user cache and reuse it. Nuitka checks each file's CRC on start
-        // and replaces changed ones, so upgrades reuse the same folder.
-        "--onefile-tempdir-spec={CACHE_DIR}/kotlin-fontmake",
+        // Unpack once into a per-user cache and reuse it. One folder per version and platform, so
+        // different builds never replace files that another one may be running.
+        "--onefile-tempdir-spec={CACHE_DIR}/kotlin-fontmake/${project.version}-${platformClassifier.get()}",
         // Prefer following imports over forcing entire packages; forcing packages
         // tends to pull in tests and other heavy optional deps.
         "--follow-imports",

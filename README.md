@@ -149,7 +149,7 @@ Prefix `TTF`, `OTF`, `VARIABLE` or `VARIABLE_CFF2` with `WOFF_` or `WOFF2_` for 
 
 ## How It Works
 
-Each platform JAR contains fontmake, Python and all dependencies as a single ~25 MB executable built with [Nuitka], run as a subprocess. Its first run unpacks about 100 MB into the user cache directory (`~/.cache/kotlin-fontmake` on macOS and Linux), so only the first compile is slow.
+Each platform JAR contains fontmake, Python and all dependencies as a single ~25 MB executable built with [Nuitka], run as a subprocess. The first compile copies it out of the JAR and unpacks about 100 MB, so only that compile is slow. Both go into the user cache directory (`~/.cache/kotlin-fontmake` on macOS and Linux, `%LOCALAPPDATA%\kotlin-fontmake` on Windows), one folder per version, and are safe to share between processes. Old versions' folders are not removed automatically.
 
 Current bundle: fontmake 3.12.2 and otfautohint from afdko 5.0.1, on Python 3.14, built with Nuitka 4.4.
 

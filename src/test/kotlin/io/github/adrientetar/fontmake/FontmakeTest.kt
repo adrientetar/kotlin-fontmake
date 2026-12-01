@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.util.concurrent.CompletableFuture
 
 class FontmakeTest {
 
@@ -94,5 +95,23 @@ class FontmakeTest {
         assertThat(on).containsAtLeast("--optimize-cff", "2").inOrder()
         assertThat(off).containsAtLeast("--keep-overlaps", "--no-autohint", "--no-production-names")
         assertThat(off).containsAtLeast("--optimize-cff", "1").inOrder()
+    }
+
+    @Test
+    fun `concurrent extractions share one cached copy`(@TempDir dir: File) {
+        val resource = File(dir, "binary").apply { writeBytes(ByteArray(4 shl 20) { it.toByte() }) }
+        val target = File(dir, "cache/fontmake").toPath()
+
+        val paths = (1..8).map {
+            CompletableFuture.supplyAsync { NativeBinary.extractOnce(resource.toURI().toURL(), target) }
+        }.map { it.join() }
+
+        assertThat(paths.toSet()).containsExactly(target)
+        assertThat(target.toFile().readBytes()).isEqualTo(resource.readBytes())
+        assertThat(target.parent.toFile().list()).asList().containsExactly("fontmake")
+
+        val modified = target.toFile().lastModified()
+        NativeBinary.extractOnce(resource.toURI().toURL(), target)
+        assertThat(target.toFile().lastModified()).isEqualTo(modified)
     }
 }
