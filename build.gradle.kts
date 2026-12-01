@@ -179,9 +179,13 @@ tasks.register<Exec>("installNuitkaDependencies") {
         // otfautohint's overlap handling
         "booleanOperations",
     )
-    // Platforms without a ttfautohint-py wheel (linux-arm64) build it from source; without this
-    // the source build skips the ttfautohint executable. Needs autotools, libtool, bison, flex and ragel.
-    environment("TTFAUTOHINTPY_BUNDLE_EXE", "1")
+    // ttfautohint-py has no linux-arm64 wheel, and its sdist lacks the git submodules needed to
+    // build the ttfautohint executable. Build it from the tagged repo instead (needs autotools,
+    // libtool, bison, flex and ragel); the env var makes the build include the executable.
+    if (platformClassifier.get() == "linux-arm64") {
+        args("ttfautohint-py @ git+https://github.com/fonttools/ttfautohint-py@v0.6.1")
+        environment("TTFAUTOHINTPY_BUNDLE_EXE", "1")
+    }
     workingDir = projectDir
 }
 
