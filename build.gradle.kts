@@ -179,6 +179,9 @@ tasks.register<Exec>("installNuitkaDependencies") {
         // otfautohint's overlap handling
         "booleanOperations",
     )
+    // Platforms without a ttfautohint-py wheel (linux-arm64) build it from source; without this
+    // the source build skips the ttfautohint executable. Needs autotools, libtool, bison and flex.
+    environment("TTFAUTOHINTPY_BUNDLE_EXE", "1")
     workingDir = projectDir
 }
 

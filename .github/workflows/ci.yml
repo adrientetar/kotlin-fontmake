@@ -17,6 +17,8 @@ jobs:
             binary-name: fontmake
           - os: ubuntu-latest
             binary-name: fontmake
+          - os: ubuntu-24.04-arm
+            binary-name: fontmake
           - os: windows-latest
             binary-name: fontmake.exe
 
@@ -39,6 +41,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y patchelf ccache
+
+      # No ttfautohint-py wheel for linux-arm64: it is built from source.
+      - name: Install ttfautohint build tools (Linux arm64)
+        if: runner.os == 'Linux' && runner.arch == 'ARM64'
+        run: sudo apt-get install -y autoconf automake libtool pkg-config bison flex
 
       - name: Install Nuitka dependencies (macOS)
         if: runner.os == 'macOS'
